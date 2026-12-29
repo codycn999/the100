@@ -9,6 +9,7 @@
 <script src="periods.js?v=d92911f"></script>
 <script src="role-colors.js?v=77a7433"></script>
 <script src="data.js?v=25a15a8"></script>
+<script src="theme.js?v=032d1a4"></script>
 <script src="portrait-positions.js?v=3340ab6"></script>
 <script src="content.js?v=7a1765a"></script>
 <style>
@@ -108,17 +109,24 @@ button { font-family: inherit; }
   position: relative;
   overflow: hidden;
   min-height: 0;
-  background: radial-gradient(ellipse 70% 60% at 50% 45%, #101828 0%, var(--bg) 100%);
+  background: radial-gradient(ellipse 70% 60% at 50% 45%, var(--map-backdrop, #101828) 0%, var(--bg) 100%);
 }
 #map-svg { width: 100%; height: 100%; display: block; cursor: grab; }
 #map-svg:active { cursor: grabbing; }
 
 .country { fill: #1b2436; stroke: #2a3550; stroke-width: 0.4; }
-.graticule { fill: none; stroke: rgba(148, 163, 184, .07); stroke-width: 0.4; }
-.sphere { fill: #0b1422; stroke: rgba(148, 163, 184, .14); stroke-width: 1; }
+.graticule { fill: none; stroke: var(--graticule, rgba(148, 163, 184, .07)); stroke-width: 0.4; }
+.sphere { fill: var(--ocean, #0b1422); stroke: var(--ocean-line, rgba(148, 163, 184, .14)); stroke-width: 1; }
+/* Globe view: lit ocean, soft atmosphere and a darkened limb give the sphere depth. */
+.globe-atmosphere, .globe-shade { display: none; pointer-events: none; }
+#map-container[data-view="globe"] .globe-atmosphere { display: block; fill: url(#globe-atmosphere); }
+#map-container[data-view="globe"] .globe-shade { display: block; fill: url(#globe-shade); }
+#map-container[data-view="globe"] .sphere { fill: url(#globe-ocean); stroke: var(--ocean-line, rgba(124, 176, 255, .35)); }
+#map-container[data-view="globe"] .graticule { stroke: var(--graticule, rgba(148, 163, 184, .13)); }
+.person-dot, .tl-dot { stroke: var(--dot-line, #0a0d13); }
 .person-dot { cursor: pointer; transition: opacity .2s; }
 .person-dot:hover { opacity: 1 !important; }
-.person-label { font-size: 7px; pointer-events: none; fill: var(--bg); font-weight: 700;
+.person-label { font-size: 7px; pointer-events: none; fill: var(--dot-text, var(--bg)); font-weight: 700;
   text-anchor: middle; dominant-baseline: middle; }
 
 /* ── Floating toolbars (map overlays) ── */
@@ -126,7 +134,7 @@ button { font-family: inherit; }
   display: flex; align-items: center; gap: 2px;
   padding: 3px;
   background: var(--glass);
-  border: 1px solid var(--line);
+  border: 1px solid var(--toolbar-line, var(--line));
   border-radius: var(--radius);
   backdrop-filter: blur(12px) saturate(140%);
   -webkit-backdrop-filter: blur(12px) saturate(140%);
@@ -140,7 +148,7 @@ button { font-family: inherit; }
   background: transparent;
   border: 1px solid transparent;
   border-radius: 7px;
-  color: var(--text-2);
+  color: var(--toolbar-text, var(--text-2));
   font-size: 12px; line-height: 1;
   padding: 6px 10px;
   cursor: pointer;
@@ -151,14 +159,17 @@ button { font-family: inherit; }
 .fit-btn.active, .filter-btn.active {
   background: var(--accent-bg); border-color: var(--accent-line); color: var(--accent);
 }
-.filter-btn[data-value="Nature"].active  { background: rgba(82,168,224,.16);  border-color: rgba(82,168,224,.5);  color: var(--nature); }
-.filter-btn[data-value="Spirit"].active  { background: rgba(154,108,208,.18); border-color: rgba(154,108,208,.55); color: #b391e0; }
-.filter-btn[data-value="Society"].active { background: rgba(229,130,60,.16);  border-color: rgba(229,130,60,.5);  color: var(--society); }
+.filter-btn[data-value="Nature"].active  { background: var(--nature-bg, rgba(82,168,224,.16)); border-color: var(--nature-line, rgba(82,168,224,.5)); color: var(--nature-text, var(--nature)); }
+.filter-btn[data-value="Spirit"].active  { background: var(--spirit-bg, rgba(154,108,208,.18)); border-color: var(--spirit-line, rgba(154,108,208,.55)); color: var(--spirit-text, #b391e0); }
+.filter-btn[data-value="Society"].active { background: var(--society-bg, rgba(229,130,60,.16)); border-color: var(--society-line, rgba(229,130,60,.5)); color: var(--society-text, var(--society)); }
 
-#map-fit-btns, #map-color-btns {
-  position: absolute; bottom: 14px; z-index: 20;
+#map-color-btns { position: absolute; bottom: 14px; z-index: 20; }
+#map-corner {
+  position: absolute; right: 14px; bottom: 14px; z-index: 20;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
 }
-#map-fit-btns { right: 14px; }
+#map-container[data-view="globe"] #map-fit-btns,
+#map-container:not([data-view="globe"]) #map-globe-btns { display: none; }
 #map-color-btns { left: 14px; }
 #map-filters {
   position: absolute; top: 14px; left: 14px; z-index: 20;
@@ -270,19 +281,19 @@ body.resizing-timeline, body.resizing-timeline * { cursor: ns-resize !important;
 body.resizing-timeline #timeline { transition: none; }
 
 /* Timeline SVG parts */
-.tl-plot { fill: var(--bg); stroke: var(--line-soft); stroke-width: 1; }
+.tl-plot { fill: var(--plot-bg, var(--bg)); stroke: var(--plot-line, var(--line-soft)); stroke-width: 1; }
 .tl-band-alt { fill: rgba(148, 163, 184, .045); }
 .tl-band-sep { stroke: rgba(148, 163, 184, .1); stroke-width: 1; }
-.tl-era-label { fill: var(--text-2); font-size: 11px; font-weight: 600; letter-spacing: .12em; }
-.tl-axis { stroke: var(--line); stroke-width: 1; }
-.tl-tick { stroke: #3a4354; stroke-width: 1; }
-.tl-tick-label { fill: var(--text-3); font-size: 10.5px; font-variant-numeric: tabular-nums; }
-.tl-grid { stroke: rgba(148, 163, 184, .06); stroke-width: 1; }
+.tl-era-label { fill: var(--plot-text, var(--text-2)); font-size: 11px; font-weight: 600; letter-spacing: .12em; }
+.tl-axis { stroke: var(--axis-line, var(--line)); stroke-width: 1; }
+.tl-tick { stroke: var(--axis-line, #3a4354); stroke-width: 1; }
+.tl-tick-label { fill: var(--axis-text, var(--text-3)); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.tl-grid { stroke: var(--grid-line, rgba(148, 163, 184, .06)); stroke-width: 1; }
 .tl-lane { stroke-width: 1; stroke-dasharray: 2 4; opacity: .28; }
 .tl-row-sep { stroke: rgba(148, 163, 184, .045); stroke-width: 1; }
-.tl-bar-label { font-size: 10px; font-weight: 600; fill: var(--bg); pointer-events: none; }
+.tl-bar-label { font-size: 10px; font-weight: 600; fill: var(--bar-text, var(--bg)); pointer-events: none; }
 .tl-bar-label-out { font-size: 10px; fill: var(--text-2); pointer-events: none; }
-.tl-bar-rank { font-size: 9px; fill: var(--bg); opacity: .7; pointer-events: none; font-variant-numeric: tabular-nums; }
+.tl-bar-rank { font-size: 9px; fill: var(--bar-text, var(--bg)); opacity: .7; pointer-events: none; font-variant-numeric: tabular-nums; }
 
 .tl-dot { cursor: pointer; transition: r .15s; }
 .tl-dot:hover { opacity: 1 !important; }
@@ -290,13 +301,13 @@ body.resizing-timeline #timeline { transition: none; }
 .tl-bar:hover { opacity: 1 !important; }
 
 /* Auxiliary historical periods */
-.tl-period-tint { opacity: .045; pointer-events: none; transition: opacity .15s; }
+.tl-period-tint { fill: var(--period-fg); opacity: .045; pointer-events: none; transition: opacity .15s; }
 .tl-period-tint.hot { opacity: .18; }
 .tl-period { cursor: pointer; outline: none; }
-.tl-period rect { fill-opacity: .22; stroke-opacity: .55; stroke-width: 1; transition: fill-opacity .15s, stroke-opacity .15s; }
-.tl-period:hover rect, .tl-period:focus-visible rect { fill-opacity: .42; stroke-opacity: 1; }
+.tl-period rect { fill: var(--period-bg); stroke: var(--period-line); stroke-width: 1; transition: fill .15s, stroke .15s; }
+.tl-period:hover rect, .tl-period:focus-visible rect { fill: var(--period-hot); stroke: var(--period-fg); }
 .tl-period:focus-visible rect { stroke-width: 2; }
-.tl-period text { font-size: 10px; font-weight: 600; pointer-events: none; }
+.tl-period text { fill: var(--period-fg); font-size: 10px; font-weight: 600; pointer-events: none; }
 .tl-toggle {
   flex: 0 0 auto;
   display: inline-flex; align-items: center; gap: 6px;
@@ -306,7 +317,7 @@ body.resizing-timeline #timeline { transition: none; }
 }
 .tl-toggle::before {
   content: ''; width: 8px; height: 8px; border-radius: 2px;
-  background: linear-gradient(90deg, #8fa8ff 0 25%, #e6c27a 0 50%, #4fd1c5 0 75%, #ef7d7d 0);
+  background: linear-gradient(90deg, var(--period-civ) 0 25%, var(--period-thought) 0 50%, var(--period-science) 0 75%, var(--period-war) 0);
   opacity: .45;
 }
 .tl-toggle:hover { background: var(--surface-3); color: var(--text); }
@@ -317,7 +328,7 @@ body.resizing-timeline #timeline { transition: none; }
 .period-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
 #tooltip .tt-period-cat { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-3); margin-bottom: 2px; }
 #tooltip .tt-period-cat i { width: 8px; height: 8px; border-radius: 2px; }
-#tooltip .tt-note { margin-top: 6px; color: #cdd5e0; font-size: 12px; line-height: 1.6; }
+#tooltip .tt-note { margin-top: 6px; color: var(--popover-text, #cdd5e0); font-size: 12px; line-height: 1.6; }
 #tooltip .tt-people { display: block; color: var(--text-2); line-height: 1.6; }
 #tooltip .tt-hint { margin-top: 4px; font-size: 10.5px; color: var(--text-3); }
 
@@ -368,8 +379,8 @@ body.resizing-detail, body.resizing-detail * { cursor: ew-resize !important; use
   flex: 1 1 auto; overflow-y: auto; padding: 20px 24px 28px; scroll-behavior: smooth;
 }
 .para-block { margin-bottom: 4px; }
-.para-en { font-size: 13px; line-height: 1.75; color: var(--text-3); }
-.para-zh { font-size: 15px; line-height: 1.9; color: #d5dbe4; margin-top: 8px; letter-spacing: .01em; }
+.para-en { font-size: 13px; line-height: 1.75; color: var(--reader-en, var(--text-3)); }
+.para-zh { font-size: 15px; line-height: 1.9; color: var(--reader-zh, #d5dbe4); margin-top: 8px; letter-spacing: .01em; }
 .para-divider { border: none; border-top: 1px solid var(--line-soft); margin: 18px 0; }
 #detail-links {
   display: flex; flex-wrap: wrap; gap: 8px;
@@ -396,7 +407,8 @@ body.resizing-detail, body.resizing-detail * { cursor: ew-resize !important; use
 /* ── Tooltip ── */
 #tooltip {
   position: fixed;
-  background: rgba(20, 25, 34, .94); border: 1px solid var(--line); border-radius: 12px;
+  color: var(--popover-text, var(--text));
+  background: var(--popover-bg, rgba(20, 25, 34, .94)); border: 1px solid var(--popover-line, var(--line)); border-radius: 12px;
   padding: 10px 12px; pointer-events: auto; font-size: 12px; line-height: 1.5;
   z-index: 200; display: none; max-width: 260px;
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
@@ -431,7 +443,7 @@ body.resizing-detail, body.resizing-detail * { cursor: ew-resize !important; use
 
 #region-dropdown {
   position: absolute; top: 100%; right: 0; margin-top: 8px;
-  background: rgba(20, 25, 34, .96); border: 1px solid var(--line); border-radius: 12px;
+  background: var(--popover-bg, rgba(20, 25, 34, .96)); border: 1px solid var(--popover-line, var(--line)); border-radius: 12px;
   min-width: 220px; max-height: min(460px, calc(100dvh - var(--header-h) - 24px)); overflow-y: auto;
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--shadow);
   z-index: 50; padding: 6px; display: flex; flex-direction: column;
@@ -441,7 +453,7 @@ body.resizing-detail, body.resizing-detail * { cursor: ew-resize !important; use
 .reg-item {
   display: flex; align-items: center; gap: 8px;
   padding: 6px 10px; cursor: pointer; transition: background .12s;
-  font-size: 12.5px; color: #cdd5e0; user-select: none; border-radius: 7px;
+  font-size: 12.5px; color: var(--popover-text, #cdd5e0); user-select: none; border-radius: 7px;
 }
 .reg-item:hover { background: var(--surface-3); }
 .reg-item input[type="checkbox"] {
@@ -568,10 +580,97 @@ button.person-portrait:focus-visible { outline: 2px solid var(--accent); outline
   padding: 3px 10px; border-radius: 999px; font-size: 11.5px; line-height: 1.5;
   background: var(--surface-2); border: 1px solid var(--line); color: var(--text-2);
 }
-.tag-pill.domain-Nature  { border-color: rgba(82,168,224,.32);  color: var(--nature); background: rgba(82,168,224,.1); }
-.tag-pill.domain-Spirit  { border-color: rgba(154,108,208,.36); color: #b391e0;       background: rgba(154,108,208,.12); }
-.tag-pill.domain-Society { border-color: rgba(229,130,60,.32);  color: var(--society); background: rgba(229,130,60,.1); }
+.tag-pill.domain-Nature  { border-color: var(--nature-line, rgba(82,168,224,.32)); color: var(--nature-text, var(--nature)); background: var(--nature-bg, rgba(82,168,224,.1)); }
+.tag-pill.domain-Spirit  { border-color: var(--spirit-line, rgba(154,108,208,.36)); color: var(--spirit-text, #b391e0); background: var(--spirit-bg, rgba(154,108,208,.12)); }
+.tag-pill.domain-Society { border-color: var(--society-line, rgba(229,130,60,.32)); color: var(--society-text, var(--society)); background: var(--society-bg, rgba(229,130,60,.1)); }
 .tag-pill.country-tag { font-size: 11px; color: var(--text-3); }
+
+/* ── Color settings page ── */
+#header-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+#theme-open {
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px;
+  color: var(--text-2); font-size: 12.5px; line-height: 19px; padding: 6px 13px; cursor: pointer; white-space: nowrap;
+}
+#theme-open:hover { background: var(--surface-3); color: var(--text); }
+#theme-open[aria-expanded="true"] { border-color: var(--accent-line); color: var(--accent); }
+#theme-panel {
+  position: fixed; left: 0; top: 0; bottom: 0; width: 360px; z-index: 110;
+  display: flex; flex-direction: column;
+  background: var(--surface-1); border-right: 1px solid var(--line);
+}
+#theme-panel[hidden] { display: none; }
+body.theme-open { padding-left: 360px; }
+#theme-head { flex: 0 0 var(--header-h); display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 18px; }
+#theme-head h2 { font-size: 16px; font-weight: 600; }
+#theme-close {
+  width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent;
+  color: var(--text-2); font-size: 15px; cursor: pointer;
+}
+#theme-close:hover { background: var(--surface-3); color: var(--text); }
+#theme-tabs, #theme-hint, #theme-columns, #theme-actions, #theme-status { flex: 0 0 auto; }
+#theme-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 12px 8px; border-bottom: 1px solid var(--line-soft); }
+#theme-tabs .fit-btn { padding: 6px 8px; color: var(--text-2); }
+#theme-tabs .fit-btn.active { color: var(--accent); }
+#theme-hint { padding: 10px 18px 6px; font-size: 12px; line-height: 1.6; color: var(--text-2); }
+.theme-row, #theme-columns { display: grid; grid-template-columns: 1fr repeat(3, 40px); gap: 8px; align-items: center; }
+#theme-columns { padding: 4px 18px; font-size: 11px; color: var(--text-2); text-align: center; }
+#theme-list { flex: 1 1 auto; min-height: 90px; overflow-y: auto; padding: 0 18px 8px; }
+.theme-row { min-height: 38px; }
+.theme-name { min-width: 0; }
+.theme-label { font-size: 13px; color: var(--text); }
+.theme-swatch, #theme-preview {
+  --check: conic-gradient(#3d4656 25%, #1c222d 0 50%, #3d4656 0 75%, #1c222d 0);
+  background: linear-gradient(var(--swatch), var(--swatch)), var(--check) 0 0 / 10px 10px;
+  border: 1px solid var(--line); border-radius: 7px;
+}
+.theme-swatch { position: relative; width: 40px; height: 26px; cursor: pointer; }
+.theme-swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.theme-swatch.changed::after {
+  content: ''; position: absolute; top: -4px; right: -4px; width: 9px; height: 9px;
+  border-radius: 50%; background: var(--gold); border: 2px solid var(--surface-1);
+}
+#theme-editor { flex: 0 0 auto; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--surface-2); }
+#theme-editor-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+#theme-preview { width: 30px; height: 30px; flex: 0 0 30px; }
+#theme-selected { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; }
+#theme-panel input:not([type="range"]) {
+  padding: 5px 6px; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+  border-radius: var(--radius-sm); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums;
+}
+#theme-panel input[aria-invalid] { border-color: #e06c6c; }
+#theme-hex { width: 88px; }
+.theme-slider { display: grid; grid-template-columns: 48px 1fr 56px; align-items: center; gap: 10px; min-height: 32px; font-size: 12px; color: var(--text-2); }
+.theme-slider[hidden] { display: none; }
+.theme-slider input[type="range"] {
+  appearance: none; -webkit-appearance: none; width: 100%; min-width: 0; height: 12px; margin: 0;
+  border-radius: 6px; border: 1px solid var(--line); background: var(--track); cursor: pointer;
+}
+.theme-slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%;
+  background: #fff; border: 3px solid #1b2436; box-shadow: 0 0 0 1px #fff;
+}
+.theme-slider input[type="range"]::-moz-range-thumb {
+  width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 3px solid #1b2436; box-shadow: 0 0 0 1px #fff;
+}
+#theme-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 18px 4px; }
+.theme-btn {
+  padding: 6px 10px; background: var(--surface-2); color: var(--text); border: 1px solid var(--line);
+  border-radius: 8px; font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.theme-btn:hover:not(:disabled) { background: var(--surface-3); }
+.theme-btn:disabled { opacity: .45; cursor: default; }
+#theme-status { min-height: 26px; padding: 2px 18px 8px; font-size: 11.5px; color: var(--text-2); }
+@media (max-width: 720px) {
+  /* A bottom sheet; the map or the timeline above it previews the change. */
+  #theme-panel { top: auto; width: 100%; height: 62dvh; border-right: 0; border-top: 1px solid var(--line); box-shadow: var(--shadow); }
+  #theme-head { flex-basis: 42px; }
+  #theme-tabs { flex-wrap: nowrap; overflow-x: auto; }
+  #theme-hint { display: none; }
+  #theme-tabs .fit-btn { flex: 0 0 auto; }
+  body.theme-open { padding: 0 0 62dvh; }
+  body.theme-open:not([data-theme-group="timeline"], [data-theme-group="period"]) #timeline,
+  body.theme-open:is([data-theme-group="timeline"], [data-theme-group="period"]) #map-container { display: none; }
+}
 
 /* ── Loading ── */
 #loading {
@@ -610,7 +709,7 @@ button.person-portrait:focus-visible { outline: 2px solid var(--accent); outline
   #tl-mode-info { display: none; }
   .period-legend { display: none !important; }
   #map-filters { top: 10px; left: 10px; max-width: calc(100% - 20px); }
-  #map-fit-btns { right: 10px; bottom: 10px; }
+  #map-corner { right: 10px; bottom: 10px; }
   #map-color-btns { left: 10px; bottom: 10px; }
   .fit-btn, .filter-btn { padding: 6px 8px; }
   .toolbar-label, .filter-label, #map-color-btns .cmode-label { padding: 0 3px 0 5px; }
@@ -641,6 +740,8 @@ button.person-portrait:focus-visible { outline: 2px solid var(--accent); outline
     <h1>THE 100</h1>
     <span class="subtitle">影响人类历史进程的100名人排行榜</span>
   </div>
+  <div id="header-actions">
+  <button id="theme-open" type="button" aria-expanded="false" aria-controls="theme-panel" title="配置地图、时间线和各维度的颜色">配色</button>
   <div id="region-filter">
     <button id="region-filter-btn" type="button" aria-haspopup="true" aria-controls="region-dropdown">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>
@@ -649,7 +750,38 @@ button.person-portrait:focus-visible { outline: 2px solid var(--accent); outline
     </button>
     <div id="region-dropdown" class="hidden"></div>
   </div>
+  </div>
 </div>
+
+<section id="theme-panel" aria-labelledby="theme-title" hidden>
+  <div id="theme-head">
+    <h2 id="theme-title">颜色配置</h2>
+    <button id="theme-close" type="button" aria-label="关闭颜色配置">✕</button>
+  </div>
+  <div id="theme-tabs" role="group" aria-label="颜色分类"></div>
+  <p id="theme-hint"></p>
+  <div id="theme-columns" aria-hidden="true"><span></span><span>前景</span><span>背景</span><span>边框</span></div>
+  <div id="theme-list"></div>
+  <div id="theme-editor">
+    <div id="theme-editor-head">
+      <span id="theme-preview" aria-hidden="true"></span>
+      <span id="theme-selected" aria-live="polite"></span>
+      <input id="theme-hex" type="text" maxlength="24" spellcheck="false" autocomplete="off" aria-label="十六进制颜色值">
+    </div>
+    <div class="theme-slider"><label for="theme-h">色相 H</label><input id="theme-h" type="range" min="0" max="359"><input id="theme-h-value" type="number" min="0" max="359" aria-label="色相，0 到 359 度"></div>
+    <div class="theme-slider"><label for="theme-s">饱和 S</label><input id="theme-s" type="range" min="0" max="100"><input id="theme-s-value" type="number" min="0" max="100" aria-label="饱和度百分比"></div>
+    <div class="theme-slider"><label for="theme-l">亮度 L</label><input id="theme-l" type="range" min="0" max="100"><input id="theme-l-value" type="number" min="0" max="100" aria-label="亮度百分比"></div>
+    <div class="theme-slider" id="theme-a-row"><label for="theme-a">不透明</label><input id="theme-a" type="range" min="0" max="100"><input id="theme-a-value" type="number" min="0" max="100" aria-label="不透明度百分比"></div>
+  </div>
+  <div id="theme-actions">
+    <button id="theme-reset-one" class="theme-btn" type="button">恢复此项</button>
+    <button id="theme-reset-all" class="theme-btn" type="button">全部恢复</button>
+    <button id="theme-export" class="theme-btn" type="button">导出</button>
+    <button id="theme-import" class="theme-btn" type="button">导入</button>
+    <input id="theme-file" type="file" accept="application/json,.json" hidden>
+  </div>
+  <p id="theme-status" role="status"></p>
+</section>
 
 <div id="map-container">
   <svg id="map-svg"></svg>
@@ -665,10 +797,20 @@ button.person-portrait:focus-visible { outline: 2px solid var(--accent); outline
     </div>
   </div>
 
-  <div id="map-fit-btns" class="toolbar">
-    <button class="fit-btn active" data-mode="auto" title="自适应（保持全图）">自适应</button>
-    <button class="fit-btn" data-mode="width" title="横向铺满">横向</button>
-    <button class="fit-btn" data-mode="height" title="纵向铺满">纵向</button>
+  <div id="map-corner">
+    <div id="map-view-btns" class="toolbar" role="group" aria-label="地图视图">
+      <button class="fit-btn active" type="button" data-view="flat" aria-pressed="true" title="平面世界地图">平面</button>
+      <button class="fit-btn" type="button" data-view="globe" aria-pressed="false" title="3D 地球仪：拖动旋转，滚轮或双指缩放，双击复位">地球仪</button>
+    </div>
+    <div id="map-fit-btns" class="toolbar">
+      <button class="fit-btn active" data-mode="auto" title="自适应（保持全图）">自适应</button>
+      <button class="fit-btn" data-mode="width" title="横向铺满">横向</button>
+      <button class="fit-btn" data-mode="height" title="纵向铺满">纵向</button>
+    </div>
+    <div id="map-globe-btns" class="toolbar">
+      <button id="globe-spin" class="fit-btn" type="button" aria-pressed="false" title="自动旋转；悬停人物或打开正文时暂停">自转</button>
+      <button id="globe-reset" class="fit-btn" type="button" title="恢复默认角度和大小">复位</button>
+    </div>
   </div>
 
   <div id="map-color-btns" class="toolbar">
@@ -977,7 +1119,16 @@ function drawPeriodTints(svg, layout, top, bottom) {
     .attr('class', 'tl-period-tint')
     .attr('x', d => d.x1).attr('y', top)
     .attr('width', d => d.x2 - d.x1).attr('height', bottom - top)
-    .attr('fill', d => PERIOD_CATEGORIES[d.period.cat].color);
+    .each(setPeriodColors);
+}
+
+// Point an element at its category's colors, which theme.js keeps on :root.
+function setPeriodColors(d) {
+  const name = `--period-${d.period.cat}`;
+  this.style.setProperty('--period-fg', `var(${name})`);
+  this.style.setProperty('--period-bg', `var(${name}-bg)`);
+  this.style.setProperty('--period-line', `var(${name}-line)`);
+  this.style.setProperty('--period-hot', `var(${name}-hot)`);
 }
 
 function highlightPeriod(item) {
@@ -987,10 +1138,10 @@ function highlightPeriod(item) {
 // Labeled capsules, packed into rows starting at stripY.
 function drawPeriodStrip(svg, layout, stripY) {
   if (!layout.items.length) return;
-  const color = d => PERIOD_CATEGORIES[d.period.cat].color;
   const caps = svg.append('g').attr('class', 'tl-periods')
     .selectAll('.tl-period').data(layout.items).join('g')
     .attr('class', 'tl-period')
+    .each(setPeriodColors)
     .attr('transform', d => `translate(${d.x1},${stripY + d.row * PERIOD_ROW_H})`)
     .attr('tabindex', 0).attr('role', 'button')
     .attr('aria-label', d => `${d.period.zh}，${periodYears(d.period)}。按回车聚焦此时段`)
@@ -1005,12 +1156,10 @@ function drawPeriodStrip(svg, layout, stripY) {
     });
   caps.append('rect')
     .attr('width', d => d.x2 - d.x1).attr('height', PERIOD_BAR_H)
-    .attr('rx', d => Math.min(PERIOD_BAR_H / 2, (d.x2 - d.x1) / 2))
-    .attr('fill', color).attr('stroke', color);
+    .attr('rx', d => Math.min(PERIOD_BAR_H / 2, (d.x2 - d.x1) / 2));
   caps.filter(d => d.showLabel).append('text')
     .attr('x', 6).attr('y', PERIOD_BAR_H / 2 + 0.5)
     .attr('dominant-baseline', 'middle')
-    .attr('fill', color)
     .text(d => d.period.zh);
 }
 
@@ -1021,7 +1170,7 @@ function showPeriodTip(evt, p) {
   const alive = PERSONS.filter(x => x.birth <= p.end && x.death >= p.start).sort((a, b) => a.rank - b.rank);
   const names = alive.slice(0, 8).map(x => x.zh).join('、');
   tooltip.innerHTML = `
-    <div class="tt-period-cat"><i style="background:${cat.color}"></i>${cat.zh}</div>
+    <div class="tt-period-cat"><i style="background:var(--period-${p.cat})"></i>${cat.zh}</div>
     <div class="tt-zh">${p.zh}</div>
     <div class="tt-en">${p.en}</div>
     <div class="tt-date">${periodYears(p)}</div>
@@ -1187,6 +1336,8 @@ let fitMode = 'auto';
 let activeRank = null;
 let activeDomain = 'all';
 let userZoom = 1, userPanX = 0, userPanY = 0;   // map zoom/pan state
+let viewMode = 'flat';                           // 'flat' | 'globe'
+try { if (localStorage.getItem('the100:map-view') === 'globe') viewMode = 'globe'; } catch {}
 
 const tlState = { start: -3200, end: 2030, era: 'all' };
 
@@ -1672,10 +1823,24 @@ function setActive(rank) {
   applyAllFilters();
 }
 
+// Tag pills (region + domain + role + countries)
+function renderDetailTags(p) {
+  const domainInfo = (DOMAIN_LABELS && p.domain) ? DOMAIN_LABELS[p.domain] : null;
+  const roleZh = (ROLE_LABELS && p.role) ? (ROLE_LABELS[p.role] || p.role) : '';
+  // Country pills: show the Chinese name from the (now complete) COUNTRIES
+  // table, falling back to the ISO code when unknown.
+  const countryName = c => (COUNTRIES[c] && COUNTRIES[c].zh) ? COUNTRIES[c].zh : c;
+  document.getElementById('detail-tags').innerHTML = [
+    `<span class="tag-pill" style="${regionTagStyle(p.region)}">${REGIONS[p.region].label}</span>`,
+    domainInfo ? `<span class="tag-pill domain-${p.domain}">${domainInfo.label}</span>` : '',
+    roleZh    ? `<span class="tag-pill role-tag" style="${roleTagStyle(p.role)}">${roleZh}</span>` : '',
+    ...(p.countries || []).map(c => `<span class="tag-pill country-tag" title="${c}">${countryName(c)}</span>`),
+  ].filter(Boolean).join('');
+}
+
 async function openDetail(p) {
   hideTip(true);
   setActive(p.rank);
-  const reg = REGIONS[p.region];
 
   // Portrait
   renderPortrait(document.getElementById('detail-portrait'), p);
@@ -1685,24 +1850,12 @@ async function openDetail(p) {
   document.getElementById('detail-name-en').textContent = p.en;
   document.getElementById('detail-dates').textContent = yearLabel(p);
 
-  // Tag pills (region + domain + role + countries)
-  const tagsEl = document.getElementById('detail-tags');
-  const domainInfo = (DOMAIN_LABELS && p.domain) ? DOMAIN_LABELS[p.domain] : null;
-  const roleZh = (ROLE_LABELS && p.role) ? (ROLE_LABELS[p.role] || p.role) : '';
-  const roleCol = roleColor(p);
-  // Country pills: show the Chinese name from the (now complete) COUNTRIES
-  // table, falling back to the ISO code when unknown.
-  const countryName = c => (COUNTRIES[c] && COUNTRIES[c].zh) ? COUNTRIES[c].zh : c;
-  tagsEl.innerHTML = [
-    `<span class="tag-pill" style="background:${reg.bg};color:${reg.color};border-color:${reg.color}44">${reg.label}</span>`,
-    domainInfo ? `<span class="tag-pill domain-${p.domain}">${domainInfo.label}</span>` : '',
-    roleZh    ? `<span class="tag-pill role-tag" style="color:${roleCol};background:${roleCol}18;border-color:${roleCol}44">${roleZh}</span>` : '',
-    ...(p.countries || []).map(c => `<span class="tag-pill country-tag" title="${c}">${countryName(c)}</span>`),
-  ].filter(Boolean).join('');
+  renderDetailTags(p);
   const body = document.getElementById('detail-body');
   body.innerHTML = '<div style="color:var(--text-3);font-size:13px;padding:8px 0">载入中…</div>';
   document.getElementById('detail-panel').classList.add('open');
   redrawMap();
+  flyGlobeTo([p.birth_lng, p.birth_lat]);
 
   const text = typeof CONTENT !== 'undefined' ? CONTENT[p.rank] : null;
   const pairs = parseMD(text);
@@ -2023,47 +2176,178 @@ function clampPan(scale, availW, H) {
   userPanY = overY > 0 ? Math.max(-overY, Math.min(overY, userPanY)) : 0;
 }
 
+const GRATICULE = d3.geoGraticule()();
+
 function redrawMap() {
   if (!worldData || !projection) return;
   const { W, H } = getMapDims();
   const availW = getMapAvailableWidth(W);
+  const globe = viewMode === 'globe';
 
-  const baseScale = computeScale(fitMode, availW, H);
-  const zk = fitMode === 'auto' ? userZoom : 1;
-  const scale = baseScale * zk;
+  if (globe) {
+    const radius = globeRadius(availW, H);
+    projection.scale(radius).translate([availW / 2, H / 2]).rotate(globeRotation);
+    mapSvg.selectAll('.globe-atmosphere,.globe-shade').attr('cx', availW / 2).attr('cy', H / 2);
+    mapSvg.select('.globe-atmosphere').attr('r', radius * GLOBE_ATMOSPHERE);
+    mapSvg.select('.globe-shade').attr('r', radius);
+  } else {
+    const baseScale = computeScale(fitMode, availW, H);
+    const zk = fitMode === 'auto' ? userZoom : 1;
+    const scale = baseScale * zk;
 
-  clampPan(scale, availW, H);
-  const tx = availW / 2 + userPanX;
-  const ty = H / 2 + userPanY;
-
-  projection.scale(scale).translate([tx, ty]);
+    clampPan(scale, availW, H);
+    projection.scale(scale).translate([availW / 2 + userPanX, H / 2 + userPanY]);
+  }
   geoPath = d3.geoPath().projection(projection);
 
   mapSvg.select('.sphere').attr('d', geoPath({ type: 'Sphere' }));
-  mapSvg.select('.graticule').attr('d', geoPath(d3.geoGraticule()()));
+  mapSvg.select('.graticule').attr('d', geoPath(GRATICULE));
   mapSvg.selectAll('.country').attr('d', geoPath);
 
   // Reproject persons
   PERSONS.forEach(d => {
-    const pt = projection([d.birth_lng, d.birth_lat]);
+    const place = [d.birth_lng, d.birth_lat];
+    // The far side of the globe still projects to a point, so hide it explicitly.
+    const pt = globe && !onGlobeFront(place) ? null : projection(place);
     d._x = pt ? pt[0] : null;
     d._y = pt ? pt[1] : null;
   });
   mapSvg.selectAll('.person-dot')
     .attr('cx', d => d._x)
     .attr('cy', d => d._y)
-    .attr('visibility', d => d._x ? 'visible' : 'hidden');
+    .attr('visibility', d => d._x == null ? 'hidden' : 'visible');
   mapSvg.selectAll('.person-label')
     .attr('x', d => d._x)
-    .attr('y', d => d._y);
+    .attr('y', d => d._y)
+    .attr('visibility', d => d._x == null ? 'hidden' : 'visible');
+}
+
+// ── Globe view ──────────────────────────────────────────────
+// Same SVG layers as the flat map, drawn with an orthographic projection, so
+// filters, colors, tooltips and the reader work identically in both views.
+const GLOBE_HOME = [-35, -28];     // default rotation: Europe, the Middle East and Africa
+const GLOBE_ATMOSPHERE = 1.12;     // glow radius relative to the globe
+const GLOBE_MAX_ZOOM = 12;
+const GLOBE_SPIN_SPEED = 6;        // degrees per second
+let globeRotation = [...GLOBE_HOME];
+let globeSpinning = false, globeHeld = false;
+let globeFlight = null, globeSpinTimer = null;
+
+function globeRadius(availW, H) {
+  return Math.max(40, Math.min(availW, H) / 2 / GLOBE_ATMOSPHERE) * userZoom;
+}
+function setGlobeRotation(lambda, phi) {
+  // Keep north up; wrap longitude so long spins don't accumulate.
+  globeRotation = [((lambda + 180) % 360 + 360) % 360 - 180, Math.max(-88, Math.min(88, phi))];
+}
+function onGlobeFront(place) {
+  return d3.geoDistance(place, [-globeRotation[0], -globeRotation[1]]) < Math.PI / 2;
+}
+function stopGlobeFlight() {
+  if (globeFlight) globeFlight.stop();
+  globeFlight = null;
+}
+// Turn the globe along a great circle until `place` faces the viewer.
+function flyGlobeTo(place) {
+  if (viewMode !== 'globe' || !worldData) return;
+  stopGlobeFlight();
+  const from = [-globeRotation[0], -globeRotation[1]];
+  const path = d3.geoInterpolate(from, place);
+  const show = t => { const [lng, lat] = path(t); setGlobeRotation(-lng, -lat); redrawMap(); };
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { show(1); return; }
+  const duration = 450 + 650 * d3.geoDistance(from, place) / Math.PI;
+  globeFlight = d3.timer(elapsed => {
+    const t = Math.min(1, elapsed / duration);
+    show(d3.easeCubicInOut(t));
+    if (t === 1) stopGlobeFlight();
+  });
+}
+// When a region filter only matches people on the far side, turn towards them.
+function revealOnGlobe(persons) {
+  const places = persons.map(p => [p.birth_lng, p.birth_lat]);
+  if (viewMode !== 'globe' || !places.length || places.some(onGlobeFront)) return;
+  flyGlobeTo(d3.geoCentroid({ type: 'MultiPoint', coordinates: places }));
+}
+function zoomGlobeAt(zoom, point) {
+  const before = projection.invert(point);
+  userZoom = Math.max(1, Math.min(GLOBE_MAX_ZOOM, zoom));
+  redrawMap();
+  // Keep the place under the cursor roughly fixed when it is on the globe.
+  const after = projection.invert(point);
+  if (![...before, ...after].every(Number.isFinite)) return;
+  const dLng = ((after[0] - before[0] + 540) % 360) - 180;
+  if (Math.abs(dLng) > 60) return;   // near a pole or the limb
+  setGlobeRotation(globeRotation[0] + dLng, globeRotation[1] + after[1] - before[1]);
+  redrawMap();
+}
+function setGlobeSpin(on) {
+  globeSpinning = on;
+  const button = document.getElementById('globe-spin');
+  button.classList.toggle('active', on);
+  button.setAttribute('aria-pressed', String(on));
+  if (globeSpinTimer) globeSpinTimer.stop();
+  globeSpinTimer = null;
+  if (!on || viewMode !== 'globe') return;
+  let last = 0;
+  globeSpinTimer = d3.timer(elapsed => {
+    const dt = Math.min(100, elapsed - last);
+    last = elapsed;
+    // Hold still while someone is dragging, reading or pointing at a person.
+    if (globeHeld || globeFlight || activeRank || tooltip.style.display === 'block' ||
+        document.activeElement?.matches('.person-dot:focus-visible')) return;
+    setGlobeRotation(globeRotation[0] + GLOBE_SPIN_SPEED * dt / 1000, globeRotation[1]);
+    redrawMap();
+  });
+}
+function createProjection() {
+  return viewMode === 'globe' ? d3.geoOrthographic().precision(0.4) : d3.geoNaturalEarth1();
+}
+function setMapView(view) {
+  stopGlobeFlight();
+  viewMode = view;
+  try { localStorage.setItem('the100:map-view', view); } catch {}
+  syncMapView();
+  setGlobeSpin(globeSpinning);
+  hideTip(true);
+  if (worldData) projection = createProjection();
+  resetMapZoom();
+  const person = PERSONS.find(p => p.rank === activeRank);
+  if (person) flyGlobeTo([person.birth_lng, person.birth_lat]);
+}
+function syncMapView() {
+  document.getElementById('map-container').dataset.view = viewMode;
+  document.querySelectorAll('#map-view-btns .fit-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.view === viewMode);
+    b.setAttribute('aria-pressed', String(b.dataset.view === viewMode));
+  });
+}
+function appendGlobeGradients() {
+  const defs = mapSvg.append('defs');
+  const gradient = (id, attrs, stops) => {
+    const g = defs.append('radialGradient').attr('id', id);
+    for (const [key, value] of Object.entries(attrs)) g.attr(key, value);
+    for (const [offset, color, opacity] of stops)
+      g.append('stop').attr('offset', offset).style('stop-color', color).attr('stop-opacity', opacity);
+  };
+  const lit = { cx: '36%', cy: '30%', r: '75%' };   // light from the upper left
+  gradient('globe-ocean', lit, [['0%', 'var(--ocean-light, #1d3a5f)', 1], ['55%', 'var(--ocean-mid, #0f2140)', 1], ['100%', 'var(--ocean-dark, #081120)', 1]]);
+  gradient('globe-shade', lit, [['0%', '#ffffff', 0.1], ['35%', '#ffffff', 0], ['65%', '#02050b', 0.12], ['100%', '#02050b', 0.62]]);
+  const edge = 100 / GLOBE_ATMOSPHERE;
+  gradient('globe-atmosphere', {}, [[`${edge - 4}%`, 'var(--atmosphere, #7cb0ff)', 0.34], [`${edge + 3}%`, 'var(--atmosphere, #7cb0ff)', 0.12], ['100%', 'var(--atmosphere, #7cb0ff)', 0]]);
 }
 
 // ── Map interaction: wheel zoom + drag pan ──────────────────
 function setupMapInteraction(svgEl) {
-  let dragSX = 0, dragSY = 0, startPX = 0, startPY = 0;
+  let dragSX = 0, dragSY = 0, startPX = 0, startPY = 0, startRotation = globeRotation;
 
   svgEl.addEventListener('wheel', (e) => {
     e.preventDefault();
+    if (viewMode === 'globe') {
+      stopGlobeFlight();
+      const rect = svgEl.getBoundingClientRect();
+      zoomGlobeAt(userZoom * (e.deltaY > 0 ? 0.88 : 1.14), [e.clientX - rect.left, e.clientY - rect.top]);
+      return;
+    }
     const { W, H } = getMapDims();
     const availW = getMapAvailableWidth(W);
     if (fitMode === 'auto') {
@@ -2099,9 +2383,11 @@ function setupMapInteraction(svgEl) {
   svgEl.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    stopGlobeFlight();
+    globeHeld = true;
     if (pointers.size === 1) {
       dragSX = e.clientX; dragSY = e.clientY;
-      startPX = userPanX; startPY = userPanY; moved = false;
+      startPX = userPanX; startPY = userPanY; startRotation = globeRotation; moved = false;
     } else if (pointers.size === 2) {
       pinchDistance = distance(); pinchZoom = userZoom; moved = true;
     }
@@ -2110,23 +2396,31 @@ function setupMapInteraction(svgEl) {
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2) {
-      if (fitMode === 'auto' && pinchDistance > 0)
-        userZoom = Math.max(1, Math.min(8, pinchZoom * distance() / pinchDistance));
+      if ((viewMode === 'globe' || fitMode === 'auto') && pinchDistance > 0)
+        userZoom = Math.max(1, Math.min(viewMode === 'globe' ? GLOBE_MAX_ZOOM : 8, pinchZoom * distance() / pinchDistance));
     } else if (pointers.size === 1) {
       if (Math.hypot(e.clientX - dragSX, e.clientY - dragSY) < 5 && !moved) return;
       moved = true;
       svgEl.setPointerCapture(e.pointerId);
-      userPanX = startPX + e.clientX - dragSX;
-      userPanY = startPY + e.clientY - dragSY;
+      if (viewMode === 'globe') {
+        // One radius of travel turns the globe by one radian, so the surface follows the pointer.
+        const k = 180 / Math.PI / projection.scale();
+        setGlobeRotation(startRotation[0] + (e.clientX - dragSX) * k, startRotation[1] - (e.clientY - dragSY) * k);
+        hideTip(true);
+      } else {
+        userPanX = startPX + e.clientX - dragSX;
+        userPanY = startPY + e.clientY - dragSY;
+      }
     }
     redrawMap();
   });
   function endPointer(e) {
     pointers.delete(e.pointerId);
+    globeHeld = pointers.size > 0;
     if (pointers.size === 1) {
       const point = [...pointers.values()][0];
       dragSX = point.x; dragSY = point.y;
-      startPX = userPanX; startPY = userPanY;
+      startPX = userPanX; startPY = userPanY; startRotation = globeRotation;
     }
   }
   svgEl.addEventListener('pointerup', endPointer);
@@ -2137,12 +2431,20 @@ function setupMapInteraction(svgEl) {
   svgEl.addEventListener('click', e => {
     if (moved) { e.preventDefault(); e.stopImmediatePropagation(); moved = false; }
   }, true);
-  svgEl.addEventListener('dblclick', resetMapZoom);
+  svgEl.addEventListener('dblclick', () => {
+    if (viewMode === 'globe') resetGlobe();
+    else resetMapZoom();
+  });
 }
 
 function resetMapZoom() {
   userZoom = 1; userPanX = 0; userPanY = 0;
   redrawMap();
+}
+
+function resetGlobe() {
+  resetMapZoom();
+  flyGlobeTo([-GLOBE_HOME[0], -GLOBE_HOME[1]]);
 }
 
 async function buildMap() {
@@ -2152,11 +2454,12 @@ async function buildMap() {
     const loaded = await d3.json('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json', { signal: controller.signal });
     worldData = loaded;
   } finally { clearTimeout(timeout); }
-  const { W, H } = getMapDims();
-  projection = d3.geoNaturalEarth1();
+  projection = createProjection();
   geoPath = d3.geoPath().projection(projection);
   mapSvg = d3.select('#map-svg');
 
+  appendGlobeGradients();
+  mapSvg.append('circle').attr('class', 'globe-atmosphere');
   mapSvg.append('path').attr('class', 'sphere');
   mapSvg.append('path').attr('class', 'graticule');
 
@@ -2188,6 +2491,9 @@ async function buildMap() {
     .attr('class', 'country')
     .attr('data-subregion', d => countryRegion(d).sr)
     .attr('data-continent', d => countryRegion(d).ct);
+
+  // Above the land, below the people, so dots keep their full color.
+  mapSvg.append('circle').attr('class', 'globe-shade');
 
   // Tag person dots with region data for filtering
   PERSONS.forEach(p => {
@@ -2285,8 +2591,15 @@ function countryFill(el, activeSubs) {
 
 function applyRegionEmphasis() {
   const activeSubs = activeSubregions();
-  const sel = d3.selectAll('.country').transition().duration(600);
+  paintCountries(d3.selectAll('.country').transition().duration(600), activeSubs);
 
+  // Also apply to person dots
+  applyAllFilters();
+  if (activeSubs) revealOnGlobe(PERSONS.filter(p => activeSubs.has(p._subregion) || activeSubs.has(p._continent)));
+}
+
+// `sel` is a selection (immediate) or a transition.
+function paintCountries(sel, activeSubs) {
   // NOTE: the `.country` CSS rule sets fill/stroke, which override SVG
   // presentation attributes — so these must be applied as inline styles
   // (via .style) to take effect, not as attributes.
@@ -2301,9 +2614,16 @@ function applyRegionEmphasis() {
     .style('stroke-width', function() {
       return activeSubs && isCountryActive(this, activeSubs) ? 0.9 : COUNTRY_BASE.strokeWidth;
     });
+}
 
-  // Also apply to person dots
-  applyAllFilters();
+// Colors set by script rather than CSS variables, updated when the theme changes.
+function repaintTheme() {
+  d3.selectAll('.person-dot,.tl-dot,.tl-bar').attr('fill', d => nodeColor(d));
+  d3.selectAll('.tl-lane').attr('stroke', (d, i) => DOMAIN_LABELS[TL_DOMAIN_ORDER[i]].color);
+  paintCountries(d3.selectAll('.country').interrupt(), activeSubregions());
+  const person = PERSONS.find(p => p.rank === activeRank);
+  if (person) renderDetailTags(person);
+  if (!document.getElementById('region-dropdown').classList.contains('hidden')) renderRegionDropdown();
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -2494,8 +2814,8 @@ function buildTimeline() {
   const toggle = document.getElementById('period-toggle');
   const legend = document.getElementById('period-legend');
   if (typeof PERIOD_CATEGORIES !== 'undefined') {
-    legend.innerHTML = Object.values(PERIOD_CATEGORIES)
-      .map(c => `<span><i style="background:${c.color}"></i>${c.zh}</span>`).join('');
+    legend.innerHTML = Object.entries(PERIOD_CATEGORIES)
+      .map(([id, c]) => `<span><i style="background:var(--period-${id})"></i>${c.zh}</span>`).join('');
   }
   const syncToggle = () => {
     toggle.setAttribute('aria-pressed', String(periodsVisible));
@@ -2676,6 +2996,8 @@ function enablePersonKeyboard() {
     });
 }
 function initControls() {
+  initTheme({ regionAdditions: REGION_COLOR_ADDITIONS, countryBase: COUNTRY_BASE, repaint: repaintTheme });
+
   // Domain filter buttons
   document.querySelectorAll('.filter-btn[data-filter="domain"]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -2685,6 +3007,14 @@ function initControls() {
       applyAllFilters();
     });
   });
+
+  // Flat map / globe
+  syncMapView();
+  document.querySelectorAll('#map-view-btns .fit-btn').forEach(btn => {
+    btn.addEventListener('click', () => { if (btn.dataset.view !== viewMode) setMapView(btn.dataset.view); });
+  });
+  document.getElementById('globe-spin').addEventListener('click', () => setGlobeSpin(!globeSpinning));
+  document.getElementById('globe-reset').addEventListener('click', resetGlobe);
 
   // Fit buttons
   document.querySelectorAll('#map-fit-btns .fit-btn').forEach(btn => {
