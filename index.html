@@ -116,6 +116,12 @@ button { font-family: inherit; }
 .country { fill: #1b2436; stroke: #2a3550; stroke-width: 0.4; }
 .graticule { fill: none; stroke: rgba(148, 163, 184, .07); stroke-width: 0.4; }
 .sphere { fill: #0b1422; stroke: rgba(148, 163, 184, .14); stroke-width: 1; }
+/* Globe view: lit ocean, soft atmosphere and a darkened limb give the sphere depth. */
+.globe-atmosphere, .globe-shade { display: none; pointer-events: none; }
+#map-container[data-view="globe"] .globe-atmosphere { display: block; fill: url(#globe-atmosphere); }
+#map-container[data-view="globe"] .globe-shade { display: block; fill: url(#globe-shade); }
+#map-container[data-view="globe"] .sphere { fill: url(#globe-ocean); stroke: rgba(124, 176, 255, .35); }
+#map-container[data-view="globe"] .graticule { stroke: rgba(148, 163, 184, .13); }
 .person-dot { cursor: pointer; transition: opacity .2s; }
 .person-dot:hover { opacity: 1 !important; }
 .person-label { font-size: 7px; pointer-events: none; fill: var(--bg); font-weight: 700;
@@ -155,10 +161,13 @@ button { font-family: inherit; }
 .filter-btn[data-value="Spirit"].active  { background: rgba(154,108,208,.18); border-color: rgba(154,108,208,.55); color: #b391e0; }
 .filter-btn[data-value="Society"].active { background: rgba(229,130,60,.16);  border-color: rgba(229,130,60,.5);  color: var(--society); }
 
-#map-fit-btns, #map-color-btns {
-  position: absolute; bottom: 14px; z-index: 20;
+#map-color-btns { position: absolute; bottom: 14px; z-index: 20; }
+#map-corner {
+  position: absolute; right: 14px; bottom: 14px; z-index: 20;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
 }
-#map-fit-btns { right: 14px; }
+#map-container[data-view="globe"] #map-fit-btns,
+#map-container:not([data-view="globe"]) #map-globe-btns { display: none; }
 #map-color-btns { left: 14px; }
 #map-filters {
   position: absolute; top: 14px; left: 14px; z-index: 20;
@@ -610,7 +619,7 @@ button.person-portrait:focus-visible { outline: 2px solid var(--accent); outline
   #tl-mode-info { display: none; }
   .period-legend { display: none !important; }
   #map-filters { top: 10px; left: 10px; max-width: calc(100% - 20px); }
-  #map-fit-btns { right: 10px; bottom: 10px; }
+  #map-corner { right: 10px; bottom: 10px; }
   #map-color-btns { left: 10px; bottom: 10px; }
   .fit-btn, .filter-btn { padding: 6px 8px; }
   .toolbar-label, .filter-label, #map-color-btns .cmode-label { padding: 0 3px 0 5px; }
@@ -665,10 +674,20 @@ button.person-portrait:focus-visible { outline: 2px solid var(--accent); outline
     </div>
   </div>
 
-  <div id="map-fit-btns" class="toolbar">
-    <button class="fit-btn active" data-mode="auto" title="自适应（保持全图）">自适应</button>
-    <button class="fit-btn" data-mode="width" title="横向铺满">横向</button>
-    <button class="fit-btn" data-mode="height" title="纵向铺满">纵向</button>
+  <div id="map-corner">
+    <div id="map-view-btns" class="toolbar" role="group" aria-label="地图视图">
+      <button class="fit-btn active" type="button" data-view="flat" aria-pressed="true" title="平面世界地图">平面</button>
+      <button class="fit-btn" type="button" data-view="globe" aria-pressed="false" title="3D 地球仪：拖动旋转，滚轮或双指缩放，双击复位">地球仪</button>
+    </div>
+    <div id="map-fit-btns" class="toolbar">
+      <button class="fit-btn active" data-mode="auto" title="自适应（保持全图）">自适应</button>
+      <button class="fit-btn" data-mode="width" title="横向铺满">横向</button>
+      <button class="fit-btn" data-mode="height" title="纵向铺满">纵向</button>
+    </div>
+    <div id="map-globe-btns" class="toolbar">
+      <button id="globe-spin" class="fit-btn" type="button" aria-pressed="false" title="自动旋转；悬停人物或打开正文时暂停">自转</button>
+      <button id="globe-reset" class="fit-btn" type="button" title="恢复默认角度和大小">复位</button>
+    </div>
   </div>
 
   <div id="map-color-btns" class="toolbar">
@@ -1187,6 +1206,8 @@ let fitMode = 'auto';
 let activeRank = null;
 let activeDomain = 'all';
 let userZoom = 1, userPanX = 0, userPanY = 0;   // map zoom/pan state
+let viewMode = 'flat';                           // 'flat' | 'globe'
+try { if (localStorage.getItem('the100:map-view') === 'globe') viewMode = 'globe'; } catch {}
 
 const tlState = { start: -3200, end: 2030, era: 'all' };
 
@@ -1703,6 +1724,7 @@ async function openDetail(p) {
   body.innerHTML = '<div style="color:var(--text-3);font-size:13px;padding:8px 0">载入中…</div>';
   document.getElementById('detail-panel').classList.add('open');
   redrawMap();
+  flyGlobeTo([p.birth_lng, p.birth_lat]);
 
   const text = typeof CONTENT !== 'undefined' ? CONTENT[p.rank] : null;
   const pairs = parseMD(text);
@@ -2023,47 +2045,178 @@ function clampPan(scale, availW, H) {
   userPanY = overY > 0 ? Math.max(-overY, Math.min(overY, userPanY)) : 0;
 }
 
+const GRATICULE = d3.geoGraticule()();
+
 function redrawMap() {
   if (!worldData || !projection) return;
   const { W, H } = getMapDims();
   const availW = getMapAvailableWidth(W);
+  const globe = viewMode === 'globe';
 
-  const baseScale = computeScale(fitMode, availW, H);
-  const zk = fitMode === 'auto' ? userZoom : 1;
-  const scale = baseScale * zk;
+  if (globe) {
+    const radius = globeRadius(availW, H);
+    projection.scale(radius).translate([availW / 2, H / 2]).rotate(globeRotation);
+    mapSvg.selectAll('.globe-atmosphere,.globe-shade').attr('cx', availW / 2).attr('cy', H / 2);
+    mapSvg.select('.globe-atmosphere').attr('r', radius * GLOBE_ATMOSPHERE);
+    mapSvg.select('.globe-shade').attr('r', radius);
+  } else {
+    const baseScale = computeScale(fitMode, availW, H);
+    const zk = fitMode === 'auto' ? userZoom : 1;
+    const scale = baseScale * zk;
 
-  clampPan(scale, availW, H);
-  const tx = availW / 2 + userPanX;
-  const ty = H / 2 + userPanY;
-
-  projection.scale(scale).translate([tx, ty]);
+    clampPan(scale, availW, H);
+    projection.scale(scale).translate([availW / 2 + userPanX, H / 2 + userPanY]);
+  }
   geoPath = d3.geoPath().projection(projection);
 
   mapSvg.select('.sphere').attr('d', geoPath({ type: 'Sphere' }));
-  mapSvg.select('.graticule').attr('d', geoPath(d3.geoGraticule()()));
+  mapSvg.select('.graticule').attr('d', geoPath(GRATICULE));
   mapSvg.selectAll('.country').attr('d', geoPath);
 
   // Reproject persons
   PERSONS.forEach(d => {
-    const pt = projection([d.birth_lng, d.birth_lat]);
+    const place = [d.birth_lng, d.birth_lat];
+    // The far side of the globe still projects to a point, so hide it explicitly.
+    const pt = globe && !onGlobeFront(place) ? null : projection(place);
     d._x = pt ? pt[0] : null;
     d._y = pt ? pt[1] : null;
   });
   mapSvg.selectAll('.person-dot')
     .attr('cx', d => d._x)
     .attr('cy', d => d._y)
-    .attr('visibility', d => d._x ? 'visible' : 'hidden');
+    .attr('visibility', d => d._x == null ? 'hidden' : 'visible');
   mapSvg.selectAll('.person-label')
     .attr('x', d => d._x)
-    .attr('y', d => d._y);
+    .attr('y', d => d._y)
+    .attr('visibility', d => d._x == null ? 'hidden' : 'visible');
+}
+
+// ── Globe view ──────────────────────────────────────────────
+// Same SVG layers as the flat map, drawn with an orthographic projection, so
+// filters, colors, tooltips and the reader work identically in both views.
+const GLOBE_HOME = [-35, -28];     // default rotation: Europe, the Middle East and Africa
+const GLOBE_ATMOSPHERE = 1.12;     // glow radius relative to the globe
+const GLOBE_MAX_ZOOM = 12;
+const GLOBE_SPIN_SPEED = 6;        // degrees per second
+let globeRotation = [...GLOBE_HOME];
+let globeSpinning = false, globeHeld = false;
+let globeFlight = null, globeSpinTimer = null;
+
+function globeRadius(availW, H) {
+  return Math.max(40, Math.min(availW, H) / 2 / GLOBE_ATMOSPHERE) * userZoom;
+}
+function setGlobeRotation(lambda, phi) {
+  // Keep north up; wrap longitude so long spins don't accumulate.
+  globeRotation = [((lambda + 180) % 360 + 360) % 360 - 180, Math.max(-88, Math.min(88, phi))];
+}
+function onGlobeFront(place) {
+  return d3.geoDistance(place, [-globeRotation[0], -globeRotation[1]]) < Math.PI / 2;
+}
+function stopGlobeFlight() {
+  if (globeFlight) globeFlight.stop();
+  globeFlight = null;
+}
+// Turn the globe along a great circle until `place` faces the viewer.
+function flyGlobeTo(place) {
+  if (viewMode !== 'globe' || !worldData) return;
+  stopGlobeFlight();
+  const from = [-globeRotation[0], -globeRotation[1]];
+  const path = d3.geoInterpolate(from, place);
+  const show = t => { const [lng, lat] = path(t); setGlobeRotation(-lng, -lat); redrawMap(); };
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { show(1); return; }
+  const duration = 450 + 650 * d3.geoDistance(from, place) / Math.PI;
+  globeFlight = d3.timer(elapsed => {
+    const t = Math.min(1, elapsed / duration);
+    show(d3.easeCubicInOut(t));
+    if (t === 1) stopGlobeFlight();
+  });
+}
+// When a region filter only matches people on the far side, turn towards them.
+function revealOnGlobe(persons) {
+  const places = persons.map(p => [p.birth_lng, p.birth_lat]);
+  if (viewMode !== 'globe' || !places.length || places.some(onGlobeFront)) return;
+  flyGlobeTo(d3.geoCentroid({ type: 'MultiPoint', coordinates: places }));
+}
+function zoomGlobeAt(zoom, point) {
+  const before = projection.invert(point);
+  userZoom = Math.max(1, Math.min(GLOBE_MAX_ZOOM, zoom));
+  redrawMap();
+  // Keep the place under the cursor roughly fixed when it is on the globe.
+  const after = projection.invert(point);
+  if (![...before, ...after].every(Number.isFinite)) return;
+  const dLng = ((after[0] - before[0] + 540) % 360) - 180;
+  if (Math.abs(dLng) > 60) return;   // near a pole or the limb
+  setGlobeRotation(globeRotation[0] + dLng, globeRotation[1] + after[1] - before[1]);
+  redrawMap();
+}
+function setGlobeSpin(on) {
+  globeSpinning = on;
+  const button = document.getElementById('globe-spin');
+  button.classList.toggle('active', on);
+  button.setAttribute('aria-pressed', String(on));
+  if (globeSpinTimer) globeSpinTimer.stop();
+  globeSpinTimer = null;
+  if (!on || viewMode !== 'globe') return;
+  let last = 0;
+  globeSpinTimer = d3.timer(elapsed => {
+    const dt = Math.min(100, elapsed - last);
+    last = elapsed;
+    // Hold still while someone is dragging, reading or pointing at a person.
+    if (globeHeld || globeFlight || activeRank || tooltip.style.display === 'block' ||
+        document.activeElement?.matches('.person-dot:focus-visible')) return;
+    setGlobeRotation(globeRotation[0] + GLOBE_SPIN_SPEED * dt / 1000, globeRotation[1]);
+    redrawMap();
+  });
+}
+function createProjection() {
+  return viewMode === 'globe' ? d3.geoOrthographic().precision(0.4) : d3.geoNaturalEarth1();
+}
+function setMapView(view) {
+  stopGlobeFlight();
+  viewMode = view;
+  try { localStorage.setItem('the100:map-view', view); } catch {}
+  syncMapView();
+  setGlobeSpin(globeSpinning);
+  hideTip(true);
+  if (worldData) projection = createProjection();
+  resetMapZoom();
+  const person = PERSONS.find(p => p.rank === activeRank);
+  if (person) flyGlobeTo([person.birth_lng, person.birth_lat]);
+}
+function syncMapView() {
+  document.getElementById('map-container').dataset.view = viewMode;
+  document.querySelectorAll('#map-view-btns .fit-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.view === viewMode);
+    b.setAttribute('aria-pressed', String(b.dataset.view === viewMode));
+  });
+}
+function appendGlobeGradients() {
+  const defs = mapSvg.append('defs');
+  const gradient = (id, attrs, stops) => {
+    const g = defs.append('radialGradient').attr('id', id);
+    for (const [key, value] of Object.entries(attrs)) g.attr(key, value);
+    for (const [offset, color, opacity] of stops)
+      g.append('stop').attr('offset', offset).attr('stop-color', color).attr('stop-opacity', opacity);
+  };
+  const lit = { cx: '36%', cy: '30%', r: '75%' };   // light from the upper left
+  gradient('globe-ocean', lit, [['0%', '#1d3a5f', 1], ['55%', '#0f2140', 1], ['100%', '#081120', 1]]);
+  gradient('globe-shade', lit, [['0%', '#ffffff', 0.1], ['35%', '#ffffff', 0], ['65%', '#02050b', 0.12], ['100%', '#02050b', 0.62]]);
+  const edge = 100 / GLOBE_ATMOSPHERE;
+  gradient('globe-atmosphere', {}, [[`${edge - 4}%`, '#7cb0ff', 0.34], [`${edge + 3}%`, '#7cb0ff', 0.12], ['100%', '#7cb0ff', 0]]);
 }
 
 // ── Map interaction: wheel zoom + drag pan ──────────────────
 function setupMapInteraction(svgEl) {
-  let dragSX = 0, dragSY = 0, startPX = 0, startPY = 0;
+  let dragSX = 0, dragSY = 0, startPX = 0, startPY = 0, startRotation = globeRotation;
 
   svgEl.addEventListener('wheel', (e) => {
     e.preventDefault();
+    if (viewMode === 'globe') {
+      stopGlobeFlight();
+      const rect = svgEl.getBoundingClientRect();
+      zoomGlobeAt(userZoom * (e.deltaY > 0 ? 0.88 : 1.14), [e.clientX - rect.left, e.clientY - rect.top]);
+      return;
+    }
     const { W, H } = getMapDims();
     const availW = getMapAvailableWidth(W);
     if (fitMode === 'auto') {
@@ -2099,9 +2252,11 @@ function setupMapInteraction(svgEl) {
   svgEl.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    stopGlobeFlight();
+    globeHeld = true;
     if (pointers.size === 1) {
       dragSX = e.clientX; dragSY = e.clientY;
-      startPX = userPanX; startPY = userPanY; moved = false;
+      startPX = userPanX; startPY = userPanY; startRotation = globeRotation; moved = false;
     } else if (pointers.size === 2) {
       pinchDistance = distance(); pinchZoom = userZoom; moved = true;
     }
@@ -2110,23 +2265,31 @@ function setupMapInteraction(svgEl) {
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2) {
-      if (fitMode === 'auto' && pinchDistance > 0)
-        userZoom = Math.max(1, Math.min(8, pinchZoom * distance() / pinchDistance));
+      if ((viewMode === 'globe' || fitMode === 'auto') && pinchDistance > 0)
+        userZoom = Math.max(1, Math.min(viewMode === 'globe' ? GLOBE_MAX_ZOOM : 8, pinchZoom * distance() / pinchDistance));
     } else if (pointers.size === 1) {
       if (Math.hypot(e.clientX - dragSX, e.clientY - dragSY) < 5 && !moved) return;
       moved = true;
       svgEl.setPointerCapture(e.pointerId);
-      userPanX = startPX + e.clientX - dragSX;
-      userPanY = startPY + e.clientY - dragSY;
+      if (viewMode === 'globe') {
+        // One radius of travel turns the globe by one radian, so the surface follows the pointer.
+        const k = 180 / Math.PI / projection.scale();
+        setGlobeRotation(startRotation[0] + (e.clientX - dragSX) * k, startRotation[1] - (e.clientY - dragSY) * k);
+        hideTip(true);
+      } else {
+        userPanX = startPX + e.clientX - dragSX;
+        userPanY = startPY + e.clientY - dragSY;
+      }
     }
     redrawMap();
   });
   function endPointer(e) {
     pointers.delete(e.pointerId);
+    globeHeld = pointers.size > 0;
     if (pointers.size === 1) {
       const point = [...pointers.values()][0];
       dragSX = point.x; dragSY = point.y;
-      startPX = userPanX; startPY = userPanY;
+      startPX = userPanX; startPY = userPanY; startRotation = globeRotation;
     }
   }
   svgEl.addEventListener('pointerup', endPointer);
@@ -2137,12 +2300,20 @@ function setupMapInteraction(svgEl) {
   svgEl.addEventListener('click', e => {
     if (moved) { e.preventDefault(); e.stopImmediatePropagation(); moved = false; }
   }, true);
-  svgEl.addEventListener('dblclick', resetMapZoom);
+  svgEl.addEventListener('dblclick', () => {
+    if (viewMode === 'globe') resetGlobe();
+    else resetMapZoom();
+  });
 }
 
 function resetMapZoom() {
   userZoom = 1; userPanX = 0; userPanY = 0;
   redrawMap();
+}
+
+function resetGlobe() {
+  resetMapZoom();
+  flyGlobeTo([-GLOBE_HOME[0], -GLOBE_HOME[1]]);
 }
 
 async function buildMap() {
@@ -2152,11 +2323,12 @@ async function buildMap() {
     const loaded = await d3.json('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json', { signal: controller.signal });
     worldData = loaded;
   } finally { clearTimeout(timeout); }
-  const { W, H } = getMapDims();
-  projection = d3.geoNaturalEarth1();
+  projection = createProjection();
   geoPath = d3.geoPath().projection(projection);
   mapSvg = d3.select('#map-svg');
 
+  appendGlobeGradients();
+  mapSvg.append('circle').attr('class', 'globe-atmosphere');
   mapSvg.append('path').attr('class', 'sphere');
   mapSvg.append('path').attr('class', 'graticule');
 
@@ -2188,6 +2360,9 @@ async function buildMap() {
     .attr('class', 'country')
     .attr('data-subregion', d => countryRegion(d).sr)
     .attr('data-continent', d => countryRegion(d).ct);
+
+  // Above the land, below the people, so dots keep their full color.
+  mapSvg.append('circle').attr('class', 'globe-shade');
 
   // Tag person dots with region data for filtering
   PERSONS.forEach(p => {
@@ -2304,6 +2479,7 @@ function applyRegionEmphasis() {
 
   // Also apply to person dots
   applyAllFilters();
+  if (activeSubs) revealOnGlobe(PERSONS.filter(p => activeSubs.has(p._subregion) || activeSubs.has(p._continent)));
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -2685,6 +2861,14 @@ function initControls() {
       applyAllFilters();
     });
   });
+
+  // Flat map / globe
+  syncMapView();
+  document.querySelectorAll('#map-view-btns .fit-btn').forEach(btn => {
+    btn.addEventListener('click', () => { if (btn.dataset.view !== viewMode) setMapView(btn.dataset.view); });
+  });
+  document.getElementById('globe-spin').addEventListener('click', () => setGlobeSpin(!globeSpinning));
+  document.getElementById('globe-reset').addEventListener('click', resetGlobe);
 
   // Fit buttons
   document.querySelectorAll('#map-fit-btns .fit-btn').forEach(btn => {

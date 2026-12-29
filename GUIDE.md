@@ -61,6 +61,12 @@
 
 修改 `periods.js` 后运行 `npm run bump` 更新缓存参数；`npm test` 会校验字段、分类、年份范围和 ID 唯一性。
 
+### 地图视图
+
+地图右下角可切换“平面”和“地球仪”，选择保存在当前浏览器（`the100:map-view`）。两种视图共用 `index.html` 中的同一组 SVG 图层，只是投影不同（`geoNaturalEarth1` / `geoOrthographic`），因此筛选、着色、悬停提示和正文在两种视图中一致，也不需要额外依赖。
+
+地球仪可拖动旋转，用滚轮或双指缩放（最大 12 倍），双击或点“复位”恢复默认角度。背面的人物会隐藏；从时间线打开人物时，地球会转到其出生地；地区筛选的结果全部在背面时，也会自动转过去。“自转”默认关闭，拖动、悬停人物或打开正文时暂停。默认角度、最大缩放和自转速度见 `GLOBE_HOME`、`GLOBE_MAX_ZOOM`、`GLOBE_SPIN_SPEED`。
+
 ### 头像位置数据库
 
 `functions/api/portrait-positions.js` 提供同源 `/api/portrait-positions`：GET 读取记录，PUT 写入一条记录。数据库表定义见 `migrations/0001_portrait_settings.sql`。线上启用需要先在 Cloudflare 创建 D1 数据库，执行建表 SQL，再在 Pages 项目的 `wrangler.toml` 中绑定为 `PORTRAIT_DB`，并在 Pages 的生产环境配置加密密钥 `PORTRAIT_ADMIN_TOKEN`（至少 32 个字符）。具体操作见 [README.md](README.md)。没有数据库或密钥时，写入接口拒绝请求，网站继续按静态后备值显示。

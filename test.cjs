@@ -191,7 +191,7 @@ test('default reader width reserves map space; extra width overlays it', () => {
     getMapDims: () => ({ W: 1200, H: 500 }),
     document: { getElementById: () => panel },
     window: { innerWidth: 1200, matchMedia: () => ({ matches: false }) },
-    fitMode: 'auto', userZoom: 1, userPanX: 0, userPanY: 0,
+    viewMode: 'flat', fitMode: 'auto', userZoom: 1, userPanX: 0, userPanY: 0,
     d3: { geoPath, geoGraticule: () => () => ({}) },
     mapSvg: { select: () => selection, selectAll: () => selection },
     PERSONS: [],
@@ -211,6 +211,36 @@ test('default reader width reserves map space; extra width overlays it', () => {
   assert.deepEqual(rendered(), [['scale', 154], ['translate', [440, 250]]]);
   context.window.matchMedia = () => ({ matches: true });
   assert.deepEqual(rendered(), [['scale', 159], ['translate', [600, 250]]]);
+});
+
+test('globe hides people on the far side, keeps north up and turns to filtered people', () => {
+  const rad = Math.PI / 180;
+  const geoDistance = ([a, b], [c, d]) => Math.acos(Math.max(-1, Math.min(1,
+    Math.sin(b * rad) * Math.sin(d * rad) + Math.cos(b * rad) * Math.cos(d * rad) * Math.cos((a - c) * rad))));
+  const context = vm.createContext({
+    d3: {
+      geoDistance, geoGraticule: () => () => ({}), geoCentroid: g => g.coordinates[0],
+      geoInterpolate: (from, to) => t => (t === 1 ? to : from),
+    },
+    viewMode: 'globe', userZoom: 1, worldData: null,
+    window: { matchMedia: () => ({ matches: true }) },
+  });
+  vm.runInContext(code.slice(code.indexOf('const GRATICULE'), code.indexOf('// ── Map interaction:')), context);
+  const run = source => vm.runInContext(source, context);
+  const rotation = () => Array.from(run('globeRotation'));
+  run('setGlobeRotation(0, 0)');
+  assert.equal(run('onGlobeFront([10, 40])'), true);
+  assert.equal(run('onGlobeFront([170, 0])'), false);
+  run('setGlobeRotation(190, 120)');
+  assert.deepEqual(rotation(), [-170, 88], 'longitude wraps and tilt stops before the poles');
+  assert.ok(run('globeRadius(1200, 500) * GLOBE_ATMOSPHERE') <= 250, 'globe and its glow fit the shorter side');
+  run('redrawMap = () => {}; worldData = {}; setGlobeRotation(0, 0)');
+  run('revealOnGlobe([{ birth_lng: 20, birth_lat: 10 }, { birth_lng: 170, birth_lat: 0 }])');
+  assert.deepEqual(rotation().map(Math.abs), [0, 0], 'stays put while a match is already visible');
+  run('revealOnGlobe([{ birth_lng: 120, birth_lat: 30 }])');
+  assert.deepEqual(rotation(), [-120, -30], 'turns to matches on the far side');
+  run('viewMode = "flat"; flyGlobeTo([0, 0])');
+  assert.deepEqual(rotation(), [-120, -30], 'the flat map never turns the globe');
 });
 
 // Exercise portrait interactions without fetching external images.
