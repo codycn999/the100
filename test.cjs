@@ -243,6 +243,61 @@ test('globe hides people on the far side, keeps north up and turns to filtered p
   assert.deepEqual(rotation(), [-120, -30], 'the flat map never turns the globe');
 });
 
+function themeHarness(saved) {
+  const vars = new Map(), storage = new Map(saved ? [['the100:theme', saved]] : []);
+  const context = vm.createContext({
+    document: { documentElement: { style: { setProperty: (k, v) => vars.set(k, v), removeProperty: k => vars.delete(k) } } },
+    localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) },
+  });
+  vm.runInContext(['periods.js', 'role-colors.js', 'data.js', 'theme.js'].map(read).join('\n'), context);
+  return { vars, run: source => JSON.parse(JSON.stringify(vm.runInContext(source, context) ?? null)) };
+}
+
+test('theme colors convert between hex and HSL', () => {
+  const { run } = themeHarness();
+  assert.deepEqual(run('hexToHsl("#ff0000")'), { h: 0, s: 100, l: 50, a: 100 });
+  assert.deepEqual(run('hexToHsl("#0000ff80")'), { h: 240, s: 100, l: 50, a: 50 });
+  assert.equal(run('hslToHex({ h: 120, s: 100, l: 25 })'), '#008000');
+  assert.equal(run('hslToHex({ h: 0, s: 0, l: 100, a: 0 })'), '#ffffff00');
+  assert.equal(run('normalizeThemeColor("rgba(16, 20, 28, .74)")'), '#10141cbd');
+  assert.equal(run('normalizeThemeColor("#ABC")'), '#aabbcc');
+  assert.equal(run('normalizeThemeColor("red;}")'), null);
+});
+
+test('theme defaults match the fallbacks in index.html and leave untouched colors alone', () => {
+  const { run, vars } = themeHarness();
+  const normalize = value => run(`normalizeThemeColor(${JSON.stringify(value)})`);
+  assert.deepEqual([...vars.keys()].filter(name => !name.startsWith('--period-')), [], 'defaults come from the stylesheet');
+  const css = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
+  for (const { fallback, name } of run(`THEME_GROUPS.filter(g => ['ui', 'map', 'timeline'].includes(g.id)).flatMap(g => g.items)
+    .flatMap(i => THEME_PARTS.filter(p => i[p]).flatMap(p => i[p].slice(1).map(name => ({ fallback: i[p][0], name }))))`)) {
+    const root = new RegExp(`^  ${name}: ([^;]+);`, 'm').exec(css);
+    if (root) { assert.equal(normalize(root[1]), normalize(fallback), name); continue; }
+    const use = html.slice(html.indexOf(`var(${name},`));
+    assert.ok(html.includes(`var(${name},`), `${name} is used`);
+    const expected = fallback.startsWith('--') ? `var(${name}, var(${fallback}))` : `var(${name}, ${fallback})`;
+    assert.ok(html.includes(expected), `${name} falls back to ${fallback}, found ${use.slice(0, 60)}`);
+  }
+});
+
+test('theme overrides are validated, applied and derive tag colors from the foreground', () => {
+  const { run, vars } = themeHarness(JSON.stringify({
+    'domain.Nature.fg': '#ff0000', 'role.Artist.fg': '#00ff0080', 'ui.page.bg': '#ffffff',
+    'region.东亚.bg': 'url(x)', 'nope.x.fg': '#000000', __proto__: { a: 1 },
+  }));
+  assert.deepEqual(Object.keys(run('userTheme')).sort(), ['domain.Nature.fg', 'role.Artist.fg', 'ui.page.bg']);
+  assert.equal(run('DOMAIN_LABELS.Nature.color'), '#ff0000');
+  assert.equal(run('ROLE_COLORS.Artist'), '#00ff00', 'foregrounds are opaque');
+  assert.equal(vars.get('--nature-text'), '#ff0000');
+  assert.equal(vars.get('--nature-bg'), '#ff000024');
+  assert.equal(vars.get('--bg'), '#ffffff');
+  assert.equal(run('themeValue("timeline.plot.bg")'), '#ffffff', 'linked defaults follow');
+  run('userTheme = {}; applyTheme()');
+  assert.equal(run('DOMAIN_LABELS.Nature.color'), '#52a8e0', 'reset restores the built-in color');
+  assert.equal(vars.has('--bg'), false);
+  assert.equal(themeHarness('{broken').run('Object.keys(userTheme).length'), 0);
+});
+
 // Exercise portrait interactions without fetching external images.
 function portraitHarness(storage = new Map(), positions = {}, fetchImpl) {
   class Element {
